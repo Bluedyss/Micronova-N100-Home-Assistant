@@ -147,7 +147,7 @@ and the upstream README.
 | **GPIO3** | TX → stove | `D4` | output, drives the TX optocoupler |
 | **GPIO4** | RX ← stove | `D3` | input, from the RX optocoupler |
 | **GPIO5** | Enable RX | `D2` | output, **LOW = listen**, HIGH = receiver disabled |
-| **3V3** | 3V3 | `3V3` | 3.3 V only — never feed 5 V here |
+| **5V** | 5V | `5V` | 5V V 
 | **GND** | GND | `GND` | common ground on the ESP side |
 
 The defaults are defined in
