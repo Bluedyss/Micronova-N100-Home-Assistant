@@ -169,7 +169,7 @@ the footprints and pin functions are different. Use jumper wires and connect by 
 ```
 Interface PCB            ESP32-C3 board
 -------------            --------------
-3V3   ────────────────►  3V3
+5V   ────────────────►  5V
 GND   ────────────────►  GND
 D2    ────────────────►  GPIO5   (Enable RX)
 D3    ────────────────►  GPIO4   (RX)
