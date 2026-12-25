@@ -1,0 +1,64 @@
+# Home Assistant dashboard card for the entities of micronova_n100_c3.yaml.
+# Edit dashboard > Add card > Manual. If you renamed the device, adjust the entity ids
+# (ESPHome generates them from the device name "micronova-n100-c3" by default).
+type: vertical-stack
+cards:
+  - type: thermostat
+    entity: climate.micronova_n100_c3
+
+  - type: tile
+    entity: switch.micronova_n100_c3_power
+    name: Pellet stove
+    icon: mdi:fire
+    color: red
+    state_content:
+      - state
+      - last-changed
+    tap_action:
+      action: toggle
+
+  - type: entities
+    show_header_toggle: false
+    entities:
+      - entity: sensor.micronova_n100_c3_state
+        name: State
+        icon: mdi:state-machine
+      - entity: number.micronova_n100_c3_target_temperature
+        name: Target temperature
+        icon: mdi:thermostat
+      - entity: number.micronova_n100_c3_flame_power
+        name: Flame power
+        icon: mdi:fire-circle
+      - entity: button.micronova_n100_c3_error_reset
+        name: Error reset
+        icon: mdi:restart
+
+  - type: grid
+    columns: 3
+    square: false
+    cards:
+      - type: entity
+        entity: sensor.micronova_n100_c3_ambient_temperature
+        name: Ambient
+        icon: mdi:home-thermometer
+      - type: entity
+        entity: sensor.micronova_n100_c3_fumes_temperature
+        name: Fumes
+        icon: mdi:smoke
+      - type: entity
+        entity: sensor.micronova_n100_c3_target_temp_auto
+        name: Target temp auto?
+        icon: mdi:thermostat-auto
+
+  - type: grid
+    columns: 2
+    square: false
+    cards:
+      - type: entity
+        entity: sensor.micronova_n100_c3_exhaust_fan_speed
+        name: Exhaust fan (live)
+        icon: mdi:fan
+      - type: entity
+        entity: sensor.micronova_n100_c3_exhaust_fan_setpoint
+        name: Exhaust fan (setpoint)
+        icon: mdi:fan-chevron-down

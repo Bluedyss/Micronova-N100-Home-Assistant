@@ -1,0 +1,233 @@
+# ESPHome configuration for the Micronova N100 board of THIS project on an ESP32-C3.
+# It uses the same wiring (GPIO3/4/5, 1200 baud 8N2) and the same decoded register map as
+# PlatformIO/src/main.ino (firmware 4.6.4), so the Home Assistant entities match the MQTT
+# bridge's entities:
+#   - room setpoint       EEPROM 0x7D, 0.5 °C steps (raw = °C × 2)
+#   - "Target temp auto?" EEPROM 0x8B, whole °C (meaning unproven)
+#   - power on            RAM 0x21 = 0x01; off / error reset RAM 0x21 = 0x00
+#   - flame power         EEPROM 0x7F (0-5)
+#   - ambient / fumes     RAM 0x01 (raw / 2 °C) / RAM 0x5A (°C)
+#   - exhaust fan rpm     RAM 0x42 (live) / RAM 0x37 (setpoint), raw × 10 rpm
+#
+# Installation variables are in secrets.yaml (<WIFI_SSID>, <WIFI_PASSWORD>,
+# <API_ENCRYPTION_KEY>) and in the substitutions/use_address fields below. Nothing here
+# contains a real IP, MAC address or password.
+#
+# Put these in ESPHome's secrets.yaml:
+#   wifi_ssid: <WIFI_SSID>
+#   wifi_password: <WIFI_PASSWORD>
+#   api_encryption_key: <API_ENCRYPTION_KEY>   # esphome gen-key
+
+substitutions:
+  name: micronova-n100-c3
+  friendly_name: Micronova N100
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+
+esp32:
+  board: esp32-c3-devkitm-1
+  framework:
+    type: arduino
+
+logger:
+  baud_rate: 0  # keep UART0 free; the stove bus uses hardware UART1 on GPIO3/GPIO4
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # Optional: reserve this IP for the board in your router and uncomment
+  # use_address: <BOARD_IP>
+
+# ESPHome already ships the micronova component. If you want newer unreleased features,
+# uncomment the external_components block to track the upstream Jorre05/micronova repo:
+# external_components:
+#   - source: github://Jorre05/micronova
+#     components: [ micronova ]
+
+uart:
+  id: micronova_uart
+  tx_pin: GPIO3
+  rx_pin: GPIO4
+  baud_rate: 1200
+  data_bits: 8
+  stop_bits: 2
+  parity: NONE
+
+micronova:
+  id: micronova_n100
+  uart_id: micronova_uart
+  enable_rx_pin: GPIO5        # LOW = receiver enabled; 10 kOhm pull-up to 3V3 recommended
+  update_interval: 5s        # matches the 5 s polling of the PlatformIO firmware
+  serial_reply_delay: 80ms
+
+text_sensor:
+  - platform: micronova
+    micronova_id: micronova_n100
+    stove_state:
+      name: State
+      id: stove_state
+      memory_location: 0x00
+      memory_address: 0x21
+      # ESPHome state strings for index 0-10: Off, Start, Pellets loading, Ignition,
+      # Working, Brazier cleaning, Final cleaning, Standby, No pellets alarm,
+      # No ignition alarm, Undefined alarm (same indices as the PlatformIO state topic).
+
+sensor:
+  - platform: micronova
+    micronova_id: micronova_n100
+    room_temperature:
+      name: Ambient temperature
+      id: ambient_temperature
+      memory_location: 0x00
+      memory_address: 0x01    # raw / 2 (°C)
+    fumes_temperature:
+      name: Fumes temperature
+      id: fumes_temperature
+      memory_location: 0x00
+      memory_address: 0x5A    # direct °C
+    fan_speed:
+      name: Exhaust fan speed
+      id: exhaust_fan_speed
+      memory_location: 0x00
+      memory_address: 0x42    # raw × 10 rpm (strongly supported, not proven by write test)
+      fan_rpm_offset: 0
+
+  # Requested exhaust speed (RAM 0x37, raw × 10 rpm), published as a raw sensor + scaled copy.
+  - platform: micronova
+    micronova_id: micronova_n100
+    memory_address_sensor:
+      name: Exhaust fan setpoint raw
+      id: exhaust_set_raw
+      memory_location: 0x00
+      memory_address: 0x37
+  - platform: template
+    name: Exhaust fan setpoint
+    id: exhaust_fan_setpoint
+    unit_of_measurement: "rpm"
+    accuracy_decimals: 0
+    lambda: |-
+      if (id(exhaust_set_raw).has_state()) return id(exhaust_set_raw).state * 10.0f;
+      return {};
+
+  # Separate whole-degree "Target temp auto?" setpoint on EEPROM 0x8B (meaning unproven).
+  - platform: micronova
+    micronova_id: micronova_n100
+    memory_address_sensor:
+      name: Target temp auto?
+      id: target_temp_auto
+      memory_location: 0x20
+      memory_address: 0x8B
+
+switch:
+  - platform: micronova
+    micronova_id: micronova_n100
+    stove:
+      name: Power
+      id: stove_power
+      memory_location: 0x80   # RAM_WRITE
+      memory_address: 0x21
+      memory_data_on: 0x01    # confirmed power-on frame for this controller
+      memory_data_off: 0x00   # shutdown / error reset
+      on_turn_on:
+        - lambda: |-
+            if (id(pellet_stove_climate).mode != CLIMATE_MODE_HEAT) {
+              auto call = id(pellet_stove_climate).make_call();
+              call.set_mode("HEAT");
+              call.perform();
+            }
+      on_turn_off:
+        - lambda: |-
+            if (id(pellet_stove_climate).mode != CLIMATE_MODE_OFF) {
+              auto call = id(pellet_stove_climate).make_call();
+              call.set_mode("OFF");
+              call.perform();
+            }
+
+button:
+  - platform: micronova
+    micronova_id: micronova_n100
+    custom_button:
+      name: Error reset
+      id: error_reset
+      memory_location: 0x80
+      memory_address: 0x21
+      memory_data: 0x00       # same frame as OFF
+
+number:
+  - platform: micronova
+    micronova_id: micronova_n100
+    thermostat_temperature:
+      name: Target temperature
+      id: target_temperature
+      memory_location: 0x20   # EEPROM_READ
+      memory_address: 0x7D    # 0.5 °C steps: raw = °C × 2
+      memory_write_location: 0xA0  # EEPROM_WRITE
+      step: 0.5
+      # The component uses min 0 / max 40 °C; the MQTT bridge uses 5-40 °C in HA.
+      on_value:
+        - lambda: |-
+            if (id(pellet_stove_climate).target_temperature != id(target_temperature).state) {
+              auto call = id(pellet_stove_climate).make_call();
+              call.set_target_temperature(id(target_temperature).state);
+              call.perform();
+            }
+    power_level:
+      name: Flame power
+      id: flame_power
+      memory_location: 0x20
+      memory_address: 0x7F
+      memory_write_location: 0xA0
+      max_value: 5
+      # The component uses min 1 / max 5; the MQTT bridge allows P0-P5.
+
+# Optional climate overlay so the stove also appears as a thermostat card in Home Assistant,
+# synchronized with the Target temperature number and the Power switch above.
+climate:
+  - platform: thermostat
+    name: Pellet Stove
+    id: pellet_stove_climate
+    sensor: ambient_temperature
+    min_idle_time: 0s
+    min_heating_off_time: 0s
+    min_heating_run_time: 0s
+    default_preset: Room setpoint
+    on_boot_restore_from: default
+    preset:
+      - name: Room setpoint
+        default_target_temperature_low: 22
+    visual:
+      min_temperature: 5 °C
+      max_temperature: 40 °C
+      temperature_step:
+        target_temperature: 0.5
+        current_temperature: 0.5
+    idle_action:
+      - lambda: 'ESP_LOGD("stove", "climate idle");'
+    heat_action:
+      - lambda: 'ESP_LOGD("stove", "climate heat");'
+    heat_mode:
+      - lambda: |-
+          if (!id(stove_power).state) id(stove_power).turn_on();
+    off_mode:
+      - lambda: |-
+          if (id(stove_power).state) id(stove_power).turn_off();
+    target_temperature_change_action:
+      - lambda: |-
+          if (id(target_temperature).has_state() &&
+              fabs(id(pellet_stove_climate).target_temperature - id(target_temperature).state) > 0.01f) {
+            auto call = id(target_temperature).make_call();
+            call.set_value(id(pellet_stove_climate).target_temperature);
+            call.perform();
+          }
+
+# Safety: do NOT add entities for PR10, PR14, PR15 or PR41 (safety limits) and do not
+# expose raw register writes. See DOCUMENTATION.md and docs/n100_eeprom_parameters.md.

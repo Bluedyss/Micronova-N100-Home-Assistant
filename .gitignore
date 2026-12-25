@@ -1,0 +1,8 @@
+.pio/
+.vscode/
+*.bin
+*.elf
+*.map
+
+# Local device credentials - never commit
+data/mqtt_config.txt

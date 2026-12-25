@@ -1,0 +1,10 @@
+# Example LittleFS config: /mqtt_config.txt (one value per line, no labels)
+# Normally written by the PelletStove-Setup portal; copy to data/mqtt_config.txt
+# and upload the filesystem if you want to preconfigure a board.
+# Line order: MQTT server, port, base topic, user, password, HA discovery prefix.
+<mqtt-server-ip>
+1883
+pelletstove
+<mqtt-user>
+<mqtt-password>
+homeassistant
